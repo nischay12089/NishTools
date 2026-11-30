@@ -1,0 +1,112 @@
+[
+  {
+    "file": "smali-3.0.3.jar",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali/3.0.3/smali-3.0.3.jar",
+    "sha256": "cf2f6f609fb9c03ac74db88625edc646a4a5339197286507d112a54a3a60954a"
+  },
+  {
+    "file": "smali-3.0.3.pom",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali/3.0.3/smali-3.0.3.pom",
+    "sha256": "ee2025301b648af668a17fd21a595236d7ee326b84605f5f112e7222e28e2b6c"
+  },
+  {
+    "file": "smali-dexlib2-3.0.3.jar",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/3.0.3/smali-dexlib2-3.0.3.jar",
+    "sha256": "11cc5e7b75b23feb65e41e28e5c225b4a77dbf7210d6cedd4bdb3f04c1f6ea24"
+  },
+  {
+    "file": "smali-dexlib2-3.0.3.pom",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/3.0.3/smali-dexlib2-3.0.3.pom",
+    "sha256": "716e7f1b1e47b3202145c55d052b0580492bf6ac9d10837b38a251bb59a67e45"
+  },
+  {
+    "file": "smali-util-3.0.3.jar",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-util/3.0.3/smali-util-3.0.3.jar",
+    "sha256": "8078a04709f42072a240a6fe7666b71755324745c505b39f86ededfd9c2b90c4"
+  },
+  {
+    "file": "smali-util-3.0.3.pom",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-util/3.0.3/smali-util-3.0.3.pom",
+    "sha256": "1db9843b521609a4993b11a8ddf44506ee9aeea363a0a3fb28eaffd86c7ba501"
+  },
+  {
+    "file": "smali-baksmali-3.0.3.jar",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-baksmali/3.0.3/smali-baksmali-3.0.3.jar",
+    "sha256": "ffd6f3fbba2453440e4c04add42b9f903d84151b5b71f7e6bbb181d8096397a4"
+  },
+  {
+    "file": "smali-baksmali-3.0.3.pom",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-baksmali/3.0.3/smali-baksmali-3.0.3.pom",
+    "sha256": "476602666aeda05be5274aac3d4d91eb6e610d8faf5f26b4dcfa306c6003a33a"
+  },
+  {
+    "file": "antlr-3.5.2.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/antlr/3.5.2/antlr-3.5.2.jar",
+    "sha256": "5ac36c2acfb0a0f3d37dafe20b5b570f2643e2d000c648d44503c2738be643df"
+  },
+  {
+    "file": "antlr-3.5.2.pom",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/antlr/3.5.2/antlr-3.5.2.pom",
+    "sha256": "065e5e80662feb858795d3c01f7714247bdd319459705ee13b1a4b1968fa22e4"
+  },
+  {
+    "file": "antlr-runtime-3.5.2.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/antlr-runtime/3.5.2/antlr-runtime-3.5.2.jar",
+    "sha256": "ce3fc8ecb10f39e9a3cddcbb2ce350d272d9cd3d0b1e18e6fe73c3b9389c8734"
+  },
+  {
+    "file": "antlr-runtime-3.5.2.pom",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/antlr-runtime/3.5.2/antlr-runtime-3.5.2.pom",
+    "sha256": "46a9c2200bb8b12bd7124aa7a5097ff49099908329c851a04cb2051420aa7f25"
+  },
+  {
+    "file": "stringtemplate-3.2.1.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/stringtemplate/3.2.1/stringtemplate-3.2.1.jar",
+    "sha256": "f66ce72e965e5301cb0f020e54d2ba6ad76feb91b3cbfc30dbbf00c06a6df6d7"
+  },
+  {
+    "file": "stringtemplate-3.2.1.pom",
+    "url": "https://repo.maven.apache.org/maven2/org/antlr/stringtemplate/3.2.1/stringtemplate-3.2.1.pom",
+    "sha256": "b45e82655aa5a48f33d13a43e4345426b156335b35e24b5aea12db5823c16a16"
+  },
+  {
+    "file": "antlr-2.7.7.jar",
+    "url": "https://repo.maven.apache.org/maven2/antlr/antlr/2.7.7/antlr-2.7.7.jar",
+    "sha256": "88fbda4b912596b9f56e8e12e580cc954bacfb51776ecfddd3e18fc1cf56dc4c"
+  },
+  {
+    "file": "antlr-2.7.7.pom",
+    "url": "https://repo.maven.apache.org/maven2/antlr/antlr/2.7.7/antlr-2.7.7.pom",
+    "sha256": "100f793ba27f8b4e4204edb46171ebf36e54e0f94cfc02527fea07a0bb1fceb7"
+  },
+  {
+    "file": "jcommander-1.64.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/beust/jcommander/1.64/jcommander-1.64.jar",
+    "sha256": "156be736199c990321d9ff77090b199629cfc9865e2d6c13f7cd291bb1641817"
+  },
+  {
+    "file": "jcommander-1.64.pom",
+    "url": "https://repo.maven.apache.org/maven2/com/beust/jcommander/1.64/jcommander-1.64.pom",
+    "sha256": "17ce0c32e9cf953678f820ae5f2ad92eef396d840f667fc99f23adc0ad25d328"
+  },
+  {
+    "file": "guava-31.1-android.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/31.1-android/guava-31.1-android.jar",
+    "sha256": "32ac2ed709d96d278b5d2e3e5cea178fa4939939c525fb647532f013308db309"
+  },
+  {
+    "file": "guava-31.1-android.pom",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/31.1-android/guava-31.1-android.pom",
+    "sha256": "66292995644e95537ee97a89e8990171d8f3c26acf984830a7791997073d451d"
+  },
+  {
+    "file": "failureaccess-1.0.1.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar",
+    "sha256": "a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26"
+  },
+  {
+    "file": "failureaccess-1.0.1.pom",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.pom",
+    "sha256": "e96042ce78fecba0da2be964522947c87b40a291b5fd3cd672a434924103c4b9"
+  }
+]

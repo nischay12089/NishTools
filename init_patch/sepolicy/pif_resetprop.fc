@@ -1,0 +1,2 @@
+/system/bin/pif_init_props\.sh      u:object_r:pif_resetprop_exec:s0
+/system/bin/resetprop               u:object_r:pif_resetprop_exec:s0

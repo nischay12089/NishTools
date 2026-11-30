@@ -1,0 +1,3 @@
+# Upload framework.jar and services.jar here ONLY if pushing files under 25MB/100MB.
+# For normal ~45-55MB stock JARs, use Releases (Draft release -> Attach binaries) + workflow input `upload_release_tag`,
+# or pass direct URLs in Actions -> Patch ROM Jars & Release ZIP -> Run workflow.

@@ -1,0 +1,62 @@
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -115,6 +115,64 @@
+ namespace android {
+ namespace init {
+ 
++static bool IsSensitiveBootPropExisting(const std::string& name) {
++    std::string val;
++    return PropertyGet(name, &val);
++}
++
++static void SetSensitivePropIfPresentOrCritical(const char* name, const char* value,
++                                                bool only_if_present) {
++    if (only_if_present && !IsSensitiveBootPropExisting(name)) {
++        return;
++    }
++    std::string err;
++    if (!PropertySet(name, value, &err)) {
++        LOG(WARNING) << "pif_init: failed to set " << name << ": " << err;
++    }
++}
++
++static void WorkaroundSnetProperties() {
++    // Mask bootloader / verified boot / warranty properties unconditionally or if present
++    struct PropRule {
++        const char* name;
++        const char* value;
++        bool only_if_present;
++    };
++    static const PropRule kRules[] = {
++            {"ro.boot.verifiedbootstate", "green", false},
++            {"vendor.boot.verifiedbootstate", "green", true},
++            {"ro.boot.vbmeta.device_state", "locked", false},
++            {"vendor.boot.vbmeta.device_state", "locked", true},
++            {"ro.boot.flash.locked", "1", false},
++            {"ro.boot.veritymode", "enforcing", false},
++            {"ro.boot.selinux", "enforcing", true},
++            {"ro.boot.warranty_bit", "0", true},
++            {"ro.warranty_bit", "0", true},
++            {"ro.vendor.boot.warranty_bit", "0", true},
++            {"ro.vendor.warranty_bit", "0", true},
++            {"ro.boot.realmebootstate", "green", true},
++            {"ro.boot.realme.lockstate", "1", true},
++            {"ro.is_ever_orange", "0", true},
++            {"ro.secureboot.lockstate", "locked", true},
++            {"ro.debuggable", "0", false},
++            {"ro.force.debuggable", "0", true},
++            {"ro.secure", "1", false},
++            {"ro.adb.secure", "1", false},
++            {"ro.build.type", "user", false},
++            {"ro.build.tags", "release-keys", false},
++            {"sys.oem_unlock_allowed", "0", false},
++    };
++    for (const auto& rule : kRules) {
++        SetSensitivePropIfPresentOrCritical(rule.name, rule.value, rule.only_if_present);
++    }
++}
++
+ // ... inside PropertyLoadBootDefaults() / ProcessKernelCmdline() completion:
++// Call WorkaroundSnetProperties() right after ProcessKernelCmdline() + ProcessBootconfig()
++// and again after PropertyLoadBootDefaults() (before StartPropertyService) so ro.boot.*
++// properties cannot expose "orange" / "unlocked" to user-space or Play Integrity checks.

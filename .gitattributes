@@ -1,0 +1,9 @@
+*.sh text eol=lf
+*.rc text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.py text eol=lf
+*.cil text eol=lf
+*.te text eol=lf
+*.fc text eol=lf
+*.patch text eol=lf

@@ -1,0 +1,44 @@
+# SELinux & Linker Verification Notes (Verified against device plat_sepolicy.cil & ld.config.txt)
+#
+# 1. Native library (/system/lib64/libpif_propvirt.so)
+#    - File context in /system/etc/selinux/plat_file_contexts:
+#        /system/lib(64)?(/.*)? -> u:object_r:system_lib_file:s0
+#    - Verified rule in /system/etc/selinux/plat_sepolicy.cil:
+#        (allow domain system_lib_file (file (read getattr map execute open)))
+#    - Loaded via System.load("/system/lib64/libpif_propvirt.so") from framework.jar
+#      (BootClassLoader -> default linker namespace -> /system/lib64 is in search.paths).
+#
+# 2. Native property virtualization (MAP_FIXED | MAP_PRIVATE on /dev/__properties__/*)
+#    - Verified in plat_sepolicy.cil:
+#        (allow domain properties_serial (file (ioctl read getattr lock map open watch watch_reads)))
+#      Private copy-on-write mappings (MAP_PRIVATE) do not write back to inode, so they do
+#      not trigger neverallow rules on properties_device/properties_serial write.
+#
+# 3. Default pif.prop (bundled inside PifManager.apk at assets/pif.prop)
+#    - Zero /system/etc/pif/* folders or privapp-permissions XML files required.
+#    - PifSystemService (system_server) reads assets/pif.prop directly from PifManager.apk
+#      via PackageManager/AssetManager using system identity, and only stores live user edits
+#      in private /data/system/pif/pif.prop (uid 1000, mode 0600).
+#    - PifManager.apk requests only android.permission.INTERNET and authenticates via
+#      FLAG_SYSTEM / FLAG_UPDATED_SYSTEM_APP or its release signing cert SHA-256.
+#
+# 4. Private runtime storage (/data/system/pif/pif.prop & /data/system/pif/keybox.xml)
+#    - Owned by system_server (uid 1000, chmod 0700 dir / 0600 files).
+#    - Third-party apps (untrusted_app) and gmscore_app CANNOT open /data/system/pif/* directly
+#      and CANNOT extract private keys from keybox.xml.
+#    - Communication uses ActivityManagerService Binder transaction 0x50494601 (activity_service),
+#      which all non-isolated appdomain processes already have permission to call.
+#
+# 5. Init Boot Property Masking via /system/bin/resetprop + Shell Script + SELinux Domain
+#    - Files staged on /system:
+#        /system/bin/resetprop                     (u:object_r:pif_resetprop_exec:s0, chmod 0755)
+#        /system/bin/pif_init_props.sh             (u:object_r:pif_resetprop_exec:s0, chmod 0755)
+#        /system/etc/init/pif_init_props.rc        (chmod 0644)
+#        /system/etc/selinux/plat_sepolicy.cil     (adds domain pif_resetprop & type pif_resetprop_exec)
+#        /system/etc/selinux/plat_file_contexts    (labels /system/bin/resetprop & pif_init_props.sh)
+#    - init launches pif_init_early on post-fs-data and pif_init_late on sys.boot_completed=1
+#      running in dedicated SELinux domain u:r:pif_resetprop:s0 (capabilities DAC_OVERRIDE DAC_READ_SEARCH).
+#    - Verified on CPH2793IN: /odm/etc/selinux/precompiled_sepolicy.*.sha256 mismatches
+#      /system/etc/selinux/plat_sepolicy_and_mapping.sha256, so init runs /system/bin/secilc
+#      at boot and compiles the updated plat_sepolicy.cil.
+#    - IMPORTANT: Remove /system/bin/su from the ROM before shipping a rootless build!

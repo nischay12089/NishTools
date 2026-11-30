@@ -1,0 +1,181 @@
+name: Patch ROM Jars & Release ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release_tag:
+        description: "Tag of a Release in this repo where you uploaded framework.jar & services.jar (e.g. inputs-v1)"
+        required: false
+        default: ""
+      framework_url:
+        description: "Direct URL to framework.jar (if not using release tag or upload/ folder)"
+        required: false
+        default: ""
+      services_url:
+        description: "Direct URL to services.jar (if not using release tag or upload/ folder)"
+        required: false
+        default: ""
+      cil_url:
+        description: "Optional URL to plat_sepolicy.cil (skips binary CIL patch if omitted)"
+        required: false
+        default: ""
+      fc_url:
+        description: "Optional URL to plat_file_contexts"
+        required: false
+        default: ""
+      device_name:
+        description: "Device / ROM identifier for output ZIP filename"
+        required: false
+        default: "ROM"
+      api_level:
+        description: "Target Android API level for baksmali/smali (e.g. 34, 35, 36)"
+        required: false
+        default: "36"
+      publish_release:
+        description: "Publish patched ZIP & compiled prebuilts to a GitHub Release"
+        type: boolean
+        required: false
+        default: true
+  push:
+    paths:
+      - "upload/framework.jar"
+      - "upload/services.jar"
+      - "upload/plat_sepolicy.cil"
+      - "upload/plat_file_contexts"
+
+permissions:
+  contents: write
+
+jobs:
+  patch-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout NishTools
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache smali/baksmali tools
+        uses: actions/cache@v4
+        with:
+          path: .tools_cache
+          key: smali-3.0.3-${{ hashFiles('scripts/smali_deps.json') }}
+
+      - name: Resolve uploaded framework.jar & services.jar from storage input
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.upload_release_tag }}
+          FW_URL: ${{ inputs.framework_url }}
+          SRV_URL: ${{ inputs.services_url }}
+          CIL_URL: ${{ inputs.cil_url }}
+          FC_URL: ${{ inputs.fc_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p work_in work_out
+
+          download_file() {
+            local url="$1"
+            local out="$2"
+            if [[ "$url" =~ drive\.google\.com/file/d/([^/]+) ]]; then
+              local fid="${BASH_REMATCH[1]}"
+              url="https://drive.usercontent.google.com/download?id=${fid}&export=download&confirm=t"
+            fi
+            curl -fsSL -A "Mozilla/5.0" -L "$url" -o "$out"
+          }
+
+          if [[ -n "$INPUT_TAG" ]]; then
+            echo "Downloading uploaded JAR assets from release tag: $INPUT_TAG"
+            gh release download "$INPUT_TAG" --repo "${{ github.repository }}" --dir work_in
+            [[ ! -f work_in/framework.jar ]] && find work_in -maxdepth 1 -iname '*framework*.jar' -exec mv -v {} work_in/framework.jar \; -quit || true
+            [[ ! -f work_in/services.jar ]] && find work_in -maxdepth 1 -iname '*services*.jar' -exec mv -v {} work_in/services.jar \; -quit || true
+            [[ ! -f work_in/plat_sepolicy.cil ]] && find work_in -maxdepth 1 -iname '*.cil' -exec mv -v {} work_in/plat_sepolicy.cil \; -quit || true
+            [[ ! -f work_in/plat_file_contexts ]] && find work_in -maxdepth 1 -iname '*file_contexts*' -exec mv -v {} work_in/plat_file_contexts \; -quit || true
+          elif [[ -n "$FW_URL" && -n "$SRV_URL" ]]; then
+            echo "Downloading framework.jar & services.jar from URLs..."
+            download_file "$FW_URL" work_in/framework.jar
+            download_file "$SRV_URL" work_in/services.jar
+            if [[ -n "$CIL_URL" && -n "$FC_URL" ]]; then
+              download_file "$CIL_URL" work_in/plat_sepolicy.cil
+              download_file "$FC_URL" work_in/plat_file_contexts
+            fi
+          elif [[ -f upload/framework.jar && -f upload/services.jar ]]; then
+            echo "Using framework.jar & services.jar from upload/ directory..."
+            cp upload/framework.jar work_in/framework.jar
+            cp upload/services.jar work_in/services.jar
+            if [[ -f upload/plat_sepolicy.cil && -f upload/plat_file_contexts ]]; then
+              cp upload/plat_sepolicy.cil work_in/plat_sepolicy.cil
+              cp upload/plat_file_contexts work_in/plat_file_contexts
+            fi
+          else
+            echo "::error::No input JARs supplied. Either set upload_release_tag, framework_url+services_url, or commit upload/framework.jar & upload/services.jar."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import zipfile, pathlib, sys
+          for name in ("framework.jar", "services.jar"):
+              p = pathlib.Path("work_in") / name
+              if not p.is_file() or not zipfile.is_zipfile(p):
+                  sys.exit(f"::error::{name} is missing or not a valid JAR/ZIP file (check upload/URL).")
+              with zipfile.ZipFile(p, "r") as z:
+                  if "classes.dex" not in z.namelist():
+                      sys.exit(f"::error::{name} has no classes.dex (dex-stripped/odexed ROM JARs cannot be patched without embedded classes*.dex).")
+              print(f"[ok] verified input {name}: {p.stat().st_size} bytes")
+          PY
+
+      - name: Patch JARs and package release ZIP with compiled binaries
+        id: build
+        run: |
+          set -euo pipefail
+          SAFE_DEV="$(echo '${{ inputs.device_name || 'ROM' }}' | tr -cd 'A-Za-z0-9._-')"
+          [[ -z "$SAFE_DEV" ]] && SAFE_DEV="ROM"
+          OUT_ZIP="work_out/NishTools-${SAFE_DEV}.zip"
+
+          EXTRA_SE_ARGS=()
+          if [[ -f work_in/plat_sepolicy.cil && -f work_in/plat_file_contexts ]]; then
+            EXTRA_SE_ARGS=(--cil-in work_in/plat_sepolicy.cil --fc-in work_in/plat_file_contexts)
+          fi
+
+          python3 scripts/package_release.py \
+            --framework-in work_in/framework.jar \
+            --services-in work_in/services.jar \
+            "${EXTRA_SE_ARGS[@]}" \
+            --api "${{ inputs.api_level || '36' }}" \
+            --zip-out "$OUT_ZIP"
+
+          echo "zip_path=$OUT_ZIP" >> "$GITHUB_OUTPUT"
+          echo "zip_name=NishTools-${SAFE_DEV}.zip" >> "$GITHUB_OUTPUT"
+          echo "device=$SAFE_DEV" >> "$GITHUB_OUTPUT"
+
+      - name: Upload patched ZIP as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.zip_name }}
+          path: ${{ steps.build.outputs.zip_path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release with patched ZIP & compiled binaries
+        if: ${{ inputs.publish_release != false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${{ steps.build.outputs.device }}-${{ github.run_number }}"
+          NOTES="Automated NishTools rootless build for **${{ steps.build.outputs.device }}** (run #${{ github.run_number }}). Includes patched \`framework.jar\`, \`services.jar\`, and precompiled binaries (\`PifManager.apk\`, \`libpif_propvirt.so\`, \`resetprop\`, init/SELinux configs)."
+          gh release create "$TAG" \
+            "${{ steps.build.outputs.zip_path }}" \
+            prebuilt/system/priv-app/PifManager/PifManager.apk \
+            prebuilt/system/lib64/libpif_propvirt.so \
+            prebuilt/system/bin/resetprop \
+            --repo "${{ github.repository }}" \
+            --title "NishTools (${{ steps.build.outputs.device }} #${{ github.run_number }})" \
+            --notes "$NOTES"

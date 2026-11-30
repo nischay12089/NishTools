@@ -1,0 +1,25 @@
+# Rootless init service for PIF boot property masking under confined domain u:r:pif_resetprop:s0
+
+service pif_init_early /system/bin/pif_init_props.sh early
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
+service pif_init_late /system/bin/pif_init_props.sh late
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
+on post-fs-data
+    start pif_init_early
+
+on property:sys.boot_completed=1
+    start pif_init_late

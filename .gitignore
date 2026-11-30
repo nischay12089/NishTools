@@ -1,0 +1,10 @@
+.tools_cache/
+work_in/
+work_out/
+__pycache__/
+*.pyc
+*.tmp
+upload/*.jar
+upload/*.cil
+upload/*contexts*
+!upload/.gitkeep
