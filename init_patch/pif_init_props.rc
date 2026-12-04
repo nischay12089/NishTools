@@ -4,7 +4,7 @@ service pif_init_early /system/bin/pif_init_props.sh early
     class core
     user root
     group root
-    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    capabilities DAC_OVERRIDE
     seclabel u:r:pif_resetprop:s0
     oneshot
     disabled
@@ -13,7 +13,7 @@ service pif_init_late /system/bin/pif_init_props.sh late
     class core
     user root
     group root
-    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    capabilities DAC_OVERRIDE
     seclabel u:r:pif_resetprop:s0
     oneshot
     disabled

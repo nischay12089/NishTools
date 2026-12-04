@@ -1,24 +1,12 @@
 # Dedicated confined SELinux execution domain for /system/bin/pif_init_props.sh & /system/bin/resetprop
-type pif_resetprop, domain, coredomain, mlstrustedsubject;
+type pif_resetprop, domain, coredomain;
 type pif_resetprop_exec, exec_type, file_type, system_file_type;
 
 init_daemon_domain(pif_resetprop)
 
-allow pif_resetprop self:capability { dac_override dac_read_search };
-
-# Shell script & toybox/resetprop execution inside the pif_resetprop domain
-allow pif_resetprop pif_resetprop_exec:file rx_file_perms;
-allow pif_resetprop shell_exec:file rx_file_perms;
-allow pif_resetprop toolbox_exec:file rx_file_perms;
-allow pif_resetprop system_file:file rx_file_perms;
-
-# Direct /dev/__properties__ mmap access + property_service set fallback
-allow pif_resetprop properties_device:dir rw_dir_perms;
-allow pif_resetprop properties_device:file rw_file_perms;
-allow pif_resetprop properties_serial:file rw_file_perms;
-allow pif_resetprop property_type:file rw_file_perms;
-set_prop(pif_resetprop, property_type)
-
-# Read SELinux enforcement state
-allow pif_resetprop selinuxfs:dir r_dir_perms;
-allow pif_resetprop selinuxfs:file r_file_perms;
+# Only what `resetprop -n` needs: O_RDWR + MAP_SHARED on the root-owned 0444 prop areas
+# and the global serial. sh/toybox exec, /system libs, linker, property_info read and
+# /dev/__properties__ search already come from the stock domain/coredomain rules.
+allow pif_resetprop self:capability dac_override;
+allow pif_resetprop properties_serial:file { read write getattr open map };
+allow pif_resetprop property_type:file { read write getattr open map };

@@ -34,6 +34,14 @@ if (-not (Test-Path $fwIn) -or -not (Test-Path $srvIn)) {
     exit 0
 }
 
+$ErrorActionPreference = "Continue"
+$tmpOk = (& adb -s $DeviceSerial shell "test -d /data/local/tmp && test -w /data/local/tmp && echo OK" 2>$null | Out-String).Trim()
+$ErrorActionPreference = "Stop"
+if ($tmpOk -ne "OK") {
+    Write-Warning "/data/local/tmp is missing or not writable on $DeviceSerial; skipping ART pre-optimization."
+    exit 0
+}
+
 Write-Host "=== Pre-optimizing ART boot image & services.odex on device $DeviceSerial ==="
 adb -s $DeviceSerial shell "rm -rf /data/local/tmp/pif_preopt && mkdir -p /data/local/tmp/pif_preopt/out/arm64 /data/local/tmp/pif_preopt/out/oat/arm64" | Out-Null
 adb -s $DeviceSerial push $fwIn /data/local/tmp/pif_preopt/framework.jar | Out-Null

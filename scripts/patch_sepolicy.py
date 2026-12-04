@@ -19,38 +19,24 @@ PIF_CIL_BLOCK = """
 
 (typeattributeset domain (pif_resetprop))
 (typeattributeset coredomain (pif_resetprop))
-(typeattributeset mlstrustedsubject (pif_resetprop))
 (typeattributeset file_type (pif_resetprop_exec))
 (typeattributeset exec_type (pif_resetprop_exec))
 (typeattributeset system_file_type (pif_resetprop_exec))
 
+; init_daemon_domain(pif_resetprop)
 (allow init pif_resetprop_exec (file (read getattr map execute open)))
 (allow init pif_resetprop (process (transition)))
-(allow pif_resetprop pif_resetprop_exec (file (ioctl read getattr lock map execute open watch watch_reads entrypoint execute_no_trans)))
+(allow pif_resetprop pif_resetprop_exec (file (read getattr map execute open entrypoint execute_no_trans)))
 (dontaudit init pif_resetprop (process (noatsecure)))
 (allow init pif_resetprop (process (siginh rlimitinh)))
 (typetransition init pif_resetprop_exec process pif_resetprop)
 
-(allow pif_resetprop self (capability (dac_override dac_read_search)))
-(allow pif_resetprop shell_exec (file (ioctl read getattr lock map execute open watch watch_reads execute_no_trans)))
-(allow pif_resetprop toolbox_exec (file (ioctl read getattr lock map execute open watch watch_reads execute_no_trans)))
-(allow pif_resetprop system_file (dir (read getattr open search)))
-(allow pif_resetprop system_file (file (ioctl read getattr lock map execute open watch watch_reads execute_no_trans)))
-(allow pif_resetprop system_lib_file (dir (read getattr open search)))
-(allow pif_resetprop system_lib_file (file (ioctl read getattr lock map execute open watch watch_reads)))
-
-(allow pif_resetprop properties_device (dir (ioctl read write getattr lock add_name remove_name search open watch watch_reads)))
-(allow pif_resetprop properties_device (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))
-(allow pif_resetprop properties_serial (file (ioctl read write getattr lock map open watch watch_reads)))
-(allow pif_resetprop property_type (file (ioctl read write getattr setattr lock append map open watch watch_reads)))
-(allow pif_resetprop property_data_file (dir (ioctl read write getattr lock add_name remove_name search open watch watch_reads)))
-(allow pif_resetprop property_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))
-(allow pif_resetprop property_socket (sock_file (write)))
-(allow pif_resetprop init (unix_stream_socket (connectto)))
-(allow pif_resetprop property_type (property_service (set)))
-
-(allow pif_resetprop selinuxfs (dir (read getattr open search)))
-(allow pif_resetprop selinuxfs (file (read getattr open)))
+; Only what `resetprop -n` needs: O_RDWR + MAP_SHARED on the root-owned 0444 prop areas
+; and the global serial. sh/toybox exec, /system libs, linker, property_info read and
+; /dev/__properties__ search already come from the stock domain/coredomain rules.
+(allow pif_resetprop self (capability (dac_override)))
+(allow pif_resetprop properties_serial (file (read write getattr open map)))
+(allow pif_resetprop property_type (file (read write getattr open map)))
 """
 
 FC_LINES = [
