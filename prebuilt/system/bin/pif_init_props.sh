@@ -56,10 +56,31 @@ run_early() {
     done
     resetprop_if_diff ro.build.type user
 
-    resetprop_if_diff ro.adb.secure 1
-    resetprop_if_diff ro.debuggable 0
-    resetprop_if_diff ro.force.debuggable 0
-    resetprop_if_diff ro.secure 1
+    USBDEBUG="$(getprop ro.nischay.usbdebug)"
+    if [ -r /data/system/pif/pif.prop ]; then
+        PIF_USBDEBUG="$("$TOYBOX" sed -n 's/^[[:space:]]*ro\.nischay\.usbdebug[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p' /data/system/pif/pif.prop | "$TOYBOX" tail -n 1)"
+        if [ -n "$PIF_USBDEBUG" ]; then
+            USBDEBUG="$PIF_USBDEBUG"
+            resetprop_if_diff ro.nischay.usbdebug "$USBDEBUG"
+        fi
+    fi
+
+    if [[ "$USBDEBUG" == "1" ]]; then
+        resetprop_if_diff ro.force.debuggable "1"
+        resetprop_if_diff persist.sys.usb.config "mtp,adb"
+        resetprop_if_diff persist.vendor.usb.config "mtp,adb"
+        resetprop_if_diff ro.adb.secure "0"
+        resetprop_if_diff ro.secure "0"
+        resetprop_if_diff ro.debuggable "1"
+        resetprop_if_diff ro.boot.ramdump true
+    else
+        resetprop_if_diff persist.vendor.usb.config "mtp"
+        resetprop_if_diff persist.sys.usb.config "mtp"
+        resetprop_if_diff ro.adb.secure "1"
+        resetprop_if_diff ro.secure "1"
+        resetprop_if_diff ro.debuggable 0
+        resetprop_if_diff ro.force.debuggable 0
+    fi
 
     # Neutralize conflicting custom-ROM GMS spoofing persist properties if present
     ALL_PROPS="$("$RESETPROP")"

@@ -7,6 +7,9 @@ init_daemon_domain(pif_resetprop)
 # Only what `resetprop -n` needs: O_RDWR + MAP_SHARED on the root-owned 0444 prop areas
 # and the global serial. sh/toybox exec, /system libs, linker, property_info read and
 # /dev/__properties__ search already come from the stock domain/coredomain rules.
-allow pif_resetprop self:capability dac_override;
+allow pif_resetprop self:capability { dac_override dac_read_search };
 allow pif_resetprop properties_serial:file { read write getattr open map };
 allow pif_resetprop property_type:file { read write getattr open map };
+allow pif_resetprop system_data_root_file:dir { search getattr };
+allow pif_resetprop system_data_file:dir { search getattr };
+allow pif_resetprop system_data_file:file { read getattr open };
