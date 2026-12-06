@@ -9,17 +9,49 @@ service pif_init_early /system/bin/pif_init_props.sh early
     oneshot
     disabled
 
+service pif_init_usb /system/bin/pif_init_props.sh usb
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
 service pif_init_late /system/bin/pif_init_props.sh late
     class core
     user root
     group root
-    capabilities DAC_OVERRIDE
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
     seclabel u:r:pif_resetprop:s0
     oneshot
+    disabled
+
+service pif_init_watch /system/bin/pif_init_props.sh watch
+    class late_start
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
     disabled
 
 on post-fs-data
     start pif_init_early
 
+on boot
+    start pif_init_usb
+
+on property:persist.sys.nischaydebug=1
+    start pif_init_usb
+    setprop sys.usb.config mtp,adb
+    start adbd
+
+on property:persist.sys.nischaydebug=0
+    start pif_init_usb
+    stop adbd
+    setprop sys.usb.config mtp
+    setprop vendor.usb.config mtp
+
 on property:sys.boot_completed=1
     start pif_init_late
+    start pif_init_watch

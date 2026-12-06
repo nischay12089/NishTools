@@ -146,14 +146,25 @@ def patch_instrumentation(smali_path):
     print(f"  [patched] {smali_path}")
 
 
+def _bump_locals(block, min_locals):
+    m = re.search(r"(\.locals )(\d+)", block)
+    if not m:
+        raise RuntimeError("Could not find .locals directive in method block")
+    cur = int(m.group(2))
+    if cur >= min_locals:
+        return block
+    return block[:m.start(2)] + str(min_locals) + block[m.end(2):]
+
+
 def patch_keystore2(smali_path):
     with open(smali_path, "r", encoding="utf-8") as f:
         text = f.read()
 
-    if "Lcom/android/internal/pif/KeyboxImitationHooks;->onGetKeyEntry" in text:
+    if "Lcom/android/internal/pif/KeyboxImitationHooks;->onDeleteKey" in text:
         print(f"  [skip] already patched: {smali_path}")
         return
 
+    # 1. getKeyEntry: wrap handleRemoteExceptionWithRetry in try/catch for broken-TEE cache fallback
     m = re.search(
         r"\.method public (?:blacklist )?getKeyEntry\(Landroid/system/keystore2/KeyDescriptor;\)Landroid/system/keystore2/KeyEntryResponse;",
         text,
@@ -162,25 +173,113 @@ def patch_keystore2(smali_path):
         raise RuntimeError("Could not locate KeyStore2.getKeyEntry")
     idx = m.start()
     end = text.find(".end method", idx)
-    block = text[idx:end]
-    ret_m = re.search(
-        r"    check-cast (v\d+|p\d+), Landroid/system/keystore2/KeyEntryResponse;\s+return-object \1",
+    block = _bump_locals(text[idx:end], 2)
+
+    call_m = re.search(
+        r"    invoke-virtual \{p0, (v\d+)\}, Landroid/security/KeyStore2;->handleRemoteExceptionWithRetry"
+        r"\(Landroid/security/KeyStore2\$CheckedRemoteRequest;\)Ljava/lang/Object;\s+"
+        r"move-result-object (v\d+)\s+"
+        r"check-cast \2, Landroid/system/keystore2/KeyEntryResponse;\s+"
+        r"return-object \2",
         block,
     )
-    if not ret_m:
-        raise RuntimeError("Unexpected return pattern in KeyStore2.getKeyEntry")
-    reg = ret_m.group(1)
-
+    if not call_m:
+        raise RuntimeError("Unexpected body in KeyStore2.getKeyEntry")
+    req_reg = call_m.group(1)
     replacement = (
-        f"    check-cast {reg}, Landroid/system/keystore2/KeyEntryResponse;\n\n"
-        f"    invoke-static {{p1, {reg}}}, Lcom/android/internal/pif/KeyboxImitationHooks;->onGetKeyEntry"
-        f"(Landroid/system/keystore2/KeyDescriptor;Landroid/system/keystore2/KeyEntryResponse;)"
+        f"    :try_start_pif_get\n"
+        f"    invoke-virtual {{p0, {req_reg}}}, Landroid/security/KeyStore2;->handleRemoteExceptionWithRetry"
+        f"(Landroid/security/KeyStore2$CheckedRemoteRequest;)Ljava/lang/Object;\n\n"
+        f"    move-result-object v0\n\n"
+        f"    check-cast v0, Landroid/system/keystore2/KeyEntryResponse;\n"
+        f"    :try_end_pif_get\n"
+        f"    .catch Ljava/lang/Throwable; {{:try_start_pif_get .. :try_end_pif_get}} :catch_pif_get\n\n"
+        f"    const/4 v1, 0x0\n\n"
+        f"    goto :goto_pif_after_get\n\n"
+        f"    :catch_pif_get\n"
+        f"    move-exception v1\n\n"
+        f"    const/4 v0, 0x0\n\n"
+        f"    :goto_pif_after_get\n"
+        f"    invoke-static {{p1, v0, v1}}, Lcom/android/internal/pif/KeyboxImitationHooks;->onGetKeyEntry"
+        f"(Landroid/system/keystore2/KeyDescriptor;Landroid/system/keystore2/KeyEntryResponse;Ljava/lang/Throwable;)"
         f"Landroid/system/keystore2/KeyEntryResponse;\n\n"
-        f"    move-result-object {reg}\n\n"
-        f"    return-object {reg}"
+        f"    move-result-object v0\n\n"
+        f"    return-object v0"
     )
-    block = block[:ret_m.start()] + replacement + block[ret_m.end():]
+    block = block[:call_m.start()] + replacement + block[call_m.end():]
     text = text[:idx] + block + text[end:]
+
+    # 2. deleteKey & delete: evict broken-TEE cache and swallow KEY_NOT_FOUND for synthetic entries
+    for meth_pat, label_sfx in [
+        (r"\.method public (?:blacklist )?deleteKey\(Landroid/system/keystore2/KeyDescriptor;\)V", "delkey"),
+        (r"\.method (?:blacklist )?delete\(Landroid/system/keystore2/KeyDescriptor;\)V", "del"),
+    ]:
+        dm = re.search(meth_pat, text)
+        if not dm:
+            continue
+        d_idx = dm.start()
+        d_end = text.find(".end method", d_idx)
+        d_block = _bump_locals(text[d_idx:d_end], 2)
+        d_call = re.search(
+            r"    invoke-virtual \{p0, (v\d+)\}, Landroid/security/KeyStore2;->handleRemoteExceptionWithRetry"
+            r"\(Landroid/security/KeyStore2\$CheckedRemoteRequest;\)Ljava/lang/Object;\s+"
+            r"(?:\.line \d+\s+)?"
+            r"return-void",
+            d_block,
+        )
+        if not d_call:
+            raise RuntimeError(f"Unexpected body in KeyStore2.{label_sfx}")
+        req_reg = d_call.group(1)
+        d_rep = (
+            f"    invoke-static {{p1}}, Lcom/android/internal/pif/KeyboxImitationHooks;->onDeleteKey"
+            f"(Landroid/system/keystore2/KeyDescriptor;)Z\n\n"
+            f"    move-result v1\n\n"
+            f"    :try_start_pif_{label_sfx}\n"
+            f"    invoke-virtual {{p0, {req_reg}}}, Landroid/security/KeyStore2;->handleRemoteExceptionWithRetry"
+            f"(Landroid/security/KeyStore2$CheckedRemoteRequest;)Ljava/lang/Object;\n"
+            f"    :try_end_pif_{label_sfx}\n"
+            f"    .catch Landroid/security/KeyStoreException; {{:try_start_pif_{label_sfx} .. :try_end_pif_{label_sfx}}} :catch_pif_{label_sfx}\n\n"
+            f"    return-void\n\n"
+            f"    :catch_pif_{label_sfx}\n"
+            f"    move-exception v0\n\n"
+            f"    invoke-static {{v1, v0}}, Lcom/android/internal/pif/KeyboxImitationHooks;->shouldSwallowDeleteError"
+            f"(ZLandroid/security/KeyStoreException;)Z\n\n"
+            f"    move-result v1\n\n"
+            f"    if-nez v1, :cond_pif_{label_sfx}_ok\n\n"
+            f"    throw v0\n\n"
+            f"    :cond_pif_{label_sfx}_ok\n"
+            f"    return-void"
+        )
+        d_block = d_block[:d_call.start()] + d_rep + d_block[d_call.end():]
+        text = text[:d_idx] + d_block + text[d_end:]
+
+    # 3. lambda$getSecurityLevel: record requested security level (TEE=1 / StrongBox=2) per binder
+    gm = re.search(
+        r"\.method static synthetic (?:blacklist )?lambda\$getSecurityLevel\$\d+\(ILandroid/system/keystore2/IKeystoreService;\)Landroid/security/KeyStoreSecurityLevel;",
+        text,
+    )
+    if gm:
+        g_idx = gm.start()
+        g_end = text.find(".end method", g_idx)
+        g_block = text[g_idx:g_end]
+        g_call = re.search(
+            r"(invoke-interface \{p1, p0\}, Landroid/system/keystore2/IKeystoreService;->getSecurityLevel"
+            r"\(I\)Landroid/system/keystore2/IKeystoreSecurityLevel;\s+move-result-object (v\d+))",
+            g_block,
+        )
+        if g_call:
+            b_reg = g_call.group(2)
+            g_hook = (
+                f"\n\n    invoke-static {{p0, {b_reg}}}, Lcom/android/internal/pif/KeyboxImitationHooks;->onGetSecurityLevel"
+                f"(ILandroid/system/keystore2/IKeystoreSecurityLevel;)V"
+            )
+            g_block = g_block[:g_call.end()] + g_hook + g_block[g_call.end():]
+            text = text[:g_idx] + g_block + text[g_end:]
+            print("  [patched] KeyStore2.lambda$getSecurityLevel (onGetSecurityLevel)")
+        else:
+            print("  [warn] KeyStore2.lambda$getSecurityLevel body did not match")
+    else:
+        print("  [warn] KeyStore2.lambda$getSecurityLevel not found")
 
     with open(smali_path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -191,10 +290,11 @@ def patch_keystore_security_level(smali_path):
     with open(smali_path, "r", encoding="utf-8") as f:
         text = f.read()
 
-    if "Lcom/android/internal/pif/KeyboxImitationHooks;->onGenerateKey" in text:
+    if "Lcom/android/internal/pif/KeyboxImitationHooks;->afterGenerateKey" in text:
         print(f"  [skip] already patched: {smali_path}")
         return
 
+    # 1. generateKey: pre-check (challenge limit + optional forceSoftwareTee) + try/catch hardware + broken-TEE fallback
     m_sig = re.search(
         r"\.method public (?:blacklist )?generateKey\(Landroid/system/keystore2/KeyDescriptor;Landroid/system/keystore2/KeyDescriptor;Ljava/util/Collection;I\[B\)Landroid/system/keystore2/KeyMetadata;",
         text,
@@ -203,21 +303,75 @@ def patch_keystore_security_level(smali_path):
         raise RuntimeError("Could not locate KeyStoreSecurityLevel.generateKey")
     idx = m_sig.start()
     end = text.find(".end method", idx)
-    block = text[idx:end]
+    block = _bump_locals(text[idx:end], 7)
 
-    m = re.search(r"    check-cast (v\d+|p\d+), Landroid/system/keystore2/KeyMetadata;\s+return-object \1", block)
+    m = re.search(
+        r"    invoke-direct \{p0, (v\d+)\}, Landroid/security/KeyStoreSecurityLevel;->(retryBusyException|handleExceptions)"
+        r"\(Landroid/security/CheckedRemoteRequest;\)Ljava/lang/Object;\s+"
+        r"move-result-object (v\d+|p\d+)\s+"
+        r"check-cast \3, Landroid/system/keystore2/KeyMetadata;\s+"
+        r"return-object \3",
+        block,
+    )
     if not m:
-        raise RuntimeError("Unexpected return pattern in KeyStoreSecurityLevel.generateKey")
-    reg = m.group(1)
+        raise RuntimeError("Unexpected body in KeyStoreSecurityLevel.generateKey")
+    lambda_reg = m.group(1)
+    helper_name = m.group(2)
     replacement = (
-        f"    check-cast {reg}, Landroid/system/keystore2/KeyMetadata;\n\n"
-        f"    invoke-static {{{reg}}}, Lcom/android/internal/pif/KeyboxImitationHooks;->onGenerateKey"
-        f"(Landroid/system/keystore2/KeyMetadata;)Landroid/system/keystore2/KeyMetadata;\n\n"
-        f"    move-result-object {reg}\n\n"
-        f"    return-object {reg}"
+        f"    iget-object v1, p0, Landroid/security/KeyStoreSecurityLevel;->mSecurityLevel:Landroid/system/keystore2/IKeystoreSecurityLevel;\n\n"
+        f"    invoke-static {{v1, p1, p3}}, Lcom/android/internal/pif/KeyboxImitationHooks;->beforeGenerateKey"
+        f"(Landroid/system/keystore2/IKeystoreSecurityLevel;Landroid/system/keystore2/KeyDescriptor;Ljava/util/Collection;)"
+        f"Landroid/system/keystore2/KeyMetadata;\n\n"
+        f"    move-result-object v3\n\n"
+        f"    if-eqz v3, :cond_pif_hw_gen\n\n"
+        f"    return-object v3\n\n"
+        f"    :cond_pif_hw_gen\n"
+        f"    :try_start_pif_gen\n"
+        f"    invoke-direct {{p0, {lambda_reg}}}, Landroid/security/KeyStoreSecurityLevel;->{helper_name}"
+        f"(Landroid/security/CheckedRemoteRequest;)Ljava/lang/Object;\n\n"
+        f"    move-result-object v3\n\n"
+        f"    check-cast v3, Landroid/system/keystore2/KeyMetadata;\n"
+        f"    :try_end_pif_gen\n"
+        f"    .catch Ljava/lang/Throwable; {{:try_start_pif_gen .. :try_end_pif_gen}} :catch_pif_gen\n\n"
+        f"    const/4 v5, 0x0\n\n"
+        f"    goto :goto_pif_after_gen\n\n"
+        f"    :catch_pif_gen\n"
+        f"    move-exception v5\n\n"
+        f"    const/4 v3, 0x0\n\n"
+        f"    :goto_pif_after_gen\n"
+        f"    invoke-static {{v1, p1, p3, v3, v5}}, Lcom/android/internal/pif/KeyboxImitationHooks;->afterGenerateKey"
+        f"(Landroid/system/keystore2/IKeystoreSecurityLevel;Landroid/system/keystore2/KeyDescriptor;Ljava/util/Collection;"
+        f"Landroid/system/keystore2/KeyMetadata;Ljava/lang/Throwable;)Landroid/system/keystore2/KeyMetadata;\n\n"
+        f"    move-result-object v3\n\n"
+        f"    return-object v3"
     )
     block = block[:m.start()] + replacement + block[m.end():]
     text = text[:idx] + block + text[end:]
+
+    # 2. createOperation: serve local software signing operation for broken-TEE cached keys
+    m_op = re.search(
+        r"\.method public (?:blacklist )?createOperation\(Landroid/system/keystore2/KeyDescriptor;Ljava/util/Collection;\)Landroid/security/KeyStoreOperation;",
+        text,
+    )
+    if not m_op:
+        raise RuntimeError("Could not locate KeyStoreSecurityLevel.createOperation")
+    op_idx = m_op.start()
+    op_end = text.find(".end method", op_idx)
+    op_block = text[op_idx:op_end]
+    op_anchor = "    invoke-static {}, Landroid/os/StrictMode;->noteDiskWrite()V"
+    if op_anchor not in op_block:
+        raise RuntimeError("Unexpected body in KeyStoreSecurityLevel.createOperation")
+    op_hook = (
+        op_anchor + "\n\n"
+        "    invoke-static {p1, p2}, Lcom/android/internal/pif/KeyboxImitationHooks;->onCreateOperation"
+        "(Landroid/system/keystore2/KeyDescriptor;Ljava/util/Collection;)Landroid/security/KeyStoreOperation;\n\n"
+        "    move-result-object v0\n\n"
+        "    if-eqz v0, :cond_pif_hw_op\n\n"
+        "    return-object v0\n\n"
+        "    :cond_pif_hw_op"
+    )
+    op_block = op_block.replace(op_anchor, op_hook, 1)
+    text = text[:op_idx] + op_block + text[op_end:]
 
     with open(smali_path, "w", encoding="utf-8") as f:
         f.write(text)

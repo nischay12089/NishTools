@@ -10,6 +10,9 @@ init_daemon_domain(pif_resetprop)
 allow pif_resetprop self:capability { dac_override dac_read_search };
 allow pif_resetprop properties_serial:file { read write getattr open map };
 allow pif_resetprop property_type:file { read write getattr open map };
+allow pif_resetprop property_socket:sock_file write;
+allow pif_resetprop init:unix_stream_socket connectto;
+allow pif_resetprop property_type:property_service set;
 allow pif_resetprop system_data_root_file:dir { search getattr };
-allow pif_resetprop system_data_file:dir { search getattr };
+allow pif_resetprop system_data_file:dir { search getattr open read watch watch_reads };
 allow pif_resetprop system_data_file:file { read getattr open };

@@ -3,6 +3,7 @@
 # Replaces C++ system/core/init patching via /system/bin/resetprop.
 
 RESETPROP=/system/bin/resetprop
+SETPROP=/system/bin/setprop
 TOYBOX=/system/bin/toybox
 
 if [ ! -x "$RESETPROP" ]; then
@@ -13,6 +14,12 @@ resetprop_if_diff() {
     NAME="$1"
     EXPECTED="$2"
     CURRENT="$("$RESETPROP" "$NAME" 2>/dev/null)"
+    case "$NAME" in
+        persist.sys.nischaydebug|persist.sys.usb.config|persist.vendor.usb.config|sys.usb.config|vendor.usb.config|persist.device_config.remote_key_provisioning_native.enable_rkpd)
+            [ "$CURRENT" = "$EXPECTED" ] || "$SETPROP" "$NAME" "$EXPECTED" >/dev/null 2>&1 || "$RESETPROP" -n "$NAME" "$EXPECTED" >/dev/null 2>&1
+            return
+            ;;
+    esac
     [ -z "$CURRENT" ] || [ "$CURRENT" = "$EXPECTED" ] || "$RESETPROP" -n "$NAME" "$EXPECTED" >/dev/null 2>&1
 }
 
@@ -26,6 +33,42 @@ resetprop_if_match() {
             "$RESETPROP" -n "$NAME" "$VALUE" >/dev/null 2>&1
             ;;
     esac
+}
+
+sync_from_pif_prop() {
+    if [ -r /data/system/pif/pif.prop ]; then
+        PIF_USBDEBUG="$("$TOYBOX" sed -n 's/^[[:space:]]*persist\.sys\.nischaydebug[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p' /data/system/pif/pif.prop | "$TOYBOX" tail -n 1)"
+        if [ -n "$PIF_USBDEBUG" ]; then
+            resetprop_if_diff persist.sys.nischaydebug "$PIF_USBDEBUG"
+        fi
+    fi
+}
+
+apply_usbdebug() {
+    if [ "$(getprop persist.sys.nischaydebug)" = "1" ]; then
+        resetprop_if_diff ro.force.debuggable "1"
+        resetprop_if_diff persist.sys.usb.config "mtp,adb"
+        resetprop_if_diff persist.vendor.usb.config "mtp,adb"
+        case "$(getprop sys.usb.config)" in
+            *adb*) ;;
+            *) resetprop_if_diff sys.usb.config "mtp,adb" ;;
+        esac
+        resetprop_if_diff ro.adb.secure "0"
+        resetprop_if_diff ro.secure "0"
+        resetprop_if_diff ro.debuggable "1"
+        resetprop_if_diff ro.boot.ramdump "true"
+    else
+        resetprop_if_diff persist.vendor.usb.config "mtp"
+        resetprop_if_diff persist.sys.usb.config "mtp"
+        resetprop_if_diff sys.usb.config "mtp"
+        resetprop_if_diff vendor.usb.config "mtp"
+        resetprop_if_diff persist.sys.nischay.usbdebug "0"
+        resetprop_if_diff ro.adb.secure "1"
+        resetprop_if_diff ro.secure "1"
+        resetprop_if_diff ro.debuggable "0"
+        resetprop_if_diff ro.force.debuggable "0"
+        resetprop_if_diff ro.boot.ramdump "false"
+    fi
 }
 
 run_early() {
@@ -56,31 +99,8 @@ run_early() {
     done
     resetprop_if_diff ro.build.type user
 
-    USBDEBUG="$(getprop ro.nischay.usbdebug)"
-    if [ -r /data/system/pif/pif.prop ]; then
-        PIF_USBDEBUG="$("$TOYBOX" sed -n 's/^[[:space:]]*ro\.nischay\.usbdebug[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p' /data/system/pif/pif.prop | "$TOYBOX" tail -n 1)"
-        if [ -n "$PIF_USBDEBUG" ]; then
-            USBDEBUG="$PIF_USBDEBUG"
-            resetprop_if_diff ro.nischay.usbdebug "$USBDEBUG"
-        fi
-    fi
-
-    if [[ "$USBDEBUG" == "1" ]]; then
-        resetprop_if_diff ro.force.debuggable "1"
-        resetprop_if_diff persist.sys.usb.config "mtp,adb"
-        resetprop_if_diff persist.vendor.usb.config "mtp,adb"
-        resetprop_if_diff ro.adb.secure "0"
-        resetprop_if_diff ro.secure "0"
-        resetprop_if_diff ro.debuggable "1"
-        resetprop_if_diff ro.boot.ramdump true
-    else
-        resetprop_if_diff persist.vendor.usb.config "mtp"
-        resetprop_if_diff persist.sys.usb.config "mtp"
-        resetprop_if_diff ro.adb.secure "1"
-        resetprop_if_diff ro.secure "1"
-        resetprop_if_diff ro.debuggable 0
-        resetprop_if_diff ro.force.debuggable 0
-    fi
+    [ -n "$(getprop persist.sys.nischaydebug)" ] || sync_from_pif_prop
+    apply_usbdebug
 
     # Neutralize conflicting custom-ROM GMS spoofing persist properties if present
     ALL_PROPS="$("$RESETPROP")"
@@ -120,18 +140,44 @@ run_late() {
     resetprop_if_diff ro.boot.verifiedbootstate green
     resetprop_if_diff ro.boot.veritymode enforcing
     resetprop_if_diff sys.oem_unlock_allowed 0
+
+    # Keep Google Remote Key Provisioning daemon flag enabled (prevents stale false override)
+    resetprop_if_diff remote_provisioning.enable_rkpd true
+    resetprop_if_diff persist.device_config.remote_key_provisioning_native.enable_rkpd true
+
+    apply_usbdebug
+}
+
+run_watch() {
+    while [ ! -d /data/system/pif ]; do
+        "$TOYBOX" sleep 2
+    done
+    exec "$TOYBOX" inotifyd /system/bin/pif_init_props.sh /data/system/pif:ywd
 }
 
 case "$1" in
     early)
         run_early
         ;;
+    usb)
+        apply_usbdebug
+        ;;
     late)
         run_late
         ;;
+    watch)
+        run_watch
+        ;;
     *)
-        run_early
-        run_late
+        if [ "$2" = "/data/system/pif" ]; then
+            if [ "$3" = "pif.prop" ]; then
+                sync_from_pif_prop
+                apply_usbdebug
+            fi
+        else
+            run_early
+            run_late
+        fi
         ;;
 esac
 
